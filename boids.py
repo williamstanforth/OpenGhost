@@ -208,6 +208,31 @@ seaweed: list = []        # swaying strands rooted along the bottom
 bubbles: list = []        # slow rising bubbles
 tick = 0                  # frame counter driving sway/rise animation
 
+# --- bioluminescent plankton clock -----------------------------------------
+# A diegetic, in-the-water clock: faint bioluminescent plankton gather into
+# glowing HH:MM dot-matrix digits, a colon blinks once per real second, and a
+# loose column of plankton on the left drifts upward to mark the seconds.
+PLANKTON_CELL = 5.0          # base diameter unit for one plankton dot
+BLOCK_W       = 12.0         # cell-to-cell spacing on the digit grid (px)
+CLOCK_X = WIDTH * 0.50       # horizontal centre of the HH:MM digits
+CLOCK_Y = HEIGHT * 0.42      # top of the digit block (calmer upper-middle water)
+PLANKTON_COL = (120, 225, 235)   # cool bioluminescent teal (sits with the glass)
+
+# 3x5 dot-matrix glyphs for 0-9. Each glyph is 5 rows of 3 bits; "1" = a lit
+# plankton cell. Precomputed as a module global -> no per-frame allocation.
+GLYPHS_35 = {
+    "0": ("111", "101", "101", "101", "111"),
+    "1": ("010", "110", "010", "010", "111"),
+    "2": ("111", "001", "111", "100", "111"),
+    "3": ("111", "001", "111", "001", "111"),
+    "4": ("101", "101", "111", "001", "001"),
+    "5": ("111", "100", "111", "001", "111"),
+    "6": ("111", "100", "111", "101", "111"),
+    "7": ("111", "001", "010", "010", "010"),
+    "8": ("111", "101", "111", "101", "111"),
+    "9": ("111", "101", "111", "001", "111"),
+}
+
 def setup():
     global fish_font
     background(0)
@@ -277,8 +302,8 @@ def draw_seaweed():
 def draw_bubbles():
     """Faint bubbles drifting up, wobbling, and looping back to the floor."""
     no_fill()
-    stroke_weight(1)
-    stroke(180, 220, 255, 150)
+    stroke_weight(2)                          # thin blue is the most reflection-fragile element
+    stroke(200, 235, 255, 210)
     for b in bubbles:
         b["y"] -= b["speed"]
         if b["y"] < -10:                      # off the top -> respawn at the floor
@@ -286,6 +311,102 @@ def draw_bubbles():
             b["x"] = random(WIDTH)
         wob = sin(tick * b["wspeed"] + b["phase"]) * b["wamp"]
         circle(b["x"] + wob, b["y"], b["r"] * 2)
+
+
+def _plankton_dot(px, py, r, g, b, glow, twk):
+    """One plankton cell: soft outer halo + mid ring + bright core, twinkling.
+    'twk' (0..1) modulates overall brightness; the three layers give the soft,
+    organic bioluminescent look rather than a hard LED dot."""
+    a = glow * twk
+    fill(r, g, b, min(a * 0.40, 255))           # soft halo
+    circle(px, py, PLANKTON_CELL * 1.9)
+    fill(r, g, b, min(a * 0.68, 255))           # mid glow
+    circle(px, py, PLANKTON_CELL * 1.15)
+    fill(min(r + 55, 255), min(g + 55, 255), min(b + 55, 255), a)   # bright core
+    circle(px, py, PLANKTON_CELL * 0.85)       # solid core: the part that survives reflection
+
+
+def _draw_glyph(grid, ox, top_y):
+    """Paint one 3x5 dot-matrix digit as plankton cells, top-left at (ox, top_y).
+    Cells shimmer non-uniformly and dim slightly toward the digit edges so the
+    shoal has a touch of depth instead of one flat teal."""
+    r, g, b = PLANKTON_COL
+    for gy in range(5):
+        rowbits = grid[gy]
+        for gx in range(3):
+            if rowbits[gx] == "1":
+                px = ox + gx * BLOCK_W
+                py = top_y + gy * BLOCK_W
+                # slow position-offset twinkle -> shoal-like, alpha never off
+                # shallow twinkle: shimmers but never dips below the reflection floor
+                twk = 0.80 + 0.20 * sin(tick * 0.05 + px * 0.05 + py * 0.03)
+                # gentle depth: interior cells (gx==1) a hair brighter/cooler
+                depth = 1.0 if gx == 1 else 0.95
+                _plankton_dot(px, py, r, g, b, 250 * depth, twk)
+
+
+def draw_clock():
+    """Diegetic bioluminescent-plankton clock: glowing HH:MM digits, a colon
+    that blinks once per real second, and a loose column of drifting plankton on
+    the left that rises to mark the seconds. Reads as part of the water."""
+    push_style()
+    no_stroke()
+
+    h = hour()
+    m = minute()
+    s = second()
+    r, g, b = PLANKTON_COL
+
+    # smooth, continuous sub-second phase (0..1 within the current second)
+    sub = (millis() % 1000) / 1000.0
+
+    # --- HH:MM as a plankton dot-matrix -----------------------------------
+    digits = "%02d%02d" % (h, m)                 # e.g. "0742"
+    # layout: 4 digits (3 cols each) + a colon col + 4 one-col gaps between them
+    total_cols = 4 * 3 + 1 + 4
+    start_x = CLOCK_X - (total_cols * BLOCK_W) / 2.0
+    top_y = CLOCK_Y
+
+    x = start_x
+    for ch in digits[:2]:                         # hours
+        _draw_glyph(GLYPHS_35[ch], x, top_y)
+        x += 4 * BLOCK_W                          # 3 cols + 1 gap
+
+    # colon: fades fully once per real second (phase-locked to the seconds).
+    # cos(2*pi*sub) peaks at the tick of each second, giving a clean 1s pulse.
+    colon_on = 0.55 + 0.45 * (0.5 + 0.5 * cos(sub * TWO_PI))   # pulses but never vanishes
+    cx = x + BLOCK_W                              # centre of the 1-col colon slot
+    _plankton_dot(cx, top_y + 1 * BLOCK_W, r, g, b, 250, colon_on)
+    _plankton_dot(cx, top_y + 3 * BLOCK_W, r, g, b, 250, colon_on)
+    x += 2 * BLOCK_W                              # colon col + 1 gap
+
+    for ch in digits[2:]:                         # minutes
+        _draw_glyph(GLYPHS_35[ch], x, top_y)
+        x += 4 * BLOCK_W
+
+    # --- seconds: a loose column of plankton drifting upward --------------
+    # No rigid rail: each speck wobbles horizontally and the lit ones rise with
+    # a gentle current, so it reads as drifting plankton, not a progress bar.
+    ch_x = 26
+    ch_top = HEIGHT * 0.30
+    ch_bot = HEIGHT * 0.90
+    span = ch_bot - ch_top
+    frac = (s + sub) / 60.0                       # 0 at :00 -> ~1 just before :60
+    n_marks = 26
+    fill_level = frac * n_marks
+    for i in range(n_marks):
+        base_y = ch_bot - (i / (n_marks - 1)) * span     # floor -> surface
+        # organic drift: horizontal sway + slight vertical bob per speck
+        sway = sin(tick * 0.03 + i * 0.9) * 5.0
+        bob = cos(tick * 0.04 + i * 1.3) * 2.5
+        px = ch_x + sway
+        py = base_y + bob
+        if i < fill_level:
+            twk = 0.75 + 0.25 * sin(tick * 0.06 + i * 0.5)
+            _plankton_dot(px, py, r, g, b, 210, twk)
+        # unlit specks dropped: too faint to survive the reflection + wasted overdraw
+
+    pop_style()
 
 
 def draw():
@@ -304,6 +425,8 @@ def draw():
         boid.keep_in_bounds()
         boid.update()
         boid.show()
+
+    draw_clock()                              # in front: glowing plankton read clearly
 
 
 run_sketch()

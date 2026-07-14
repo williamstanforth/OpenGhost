@@ -1,0 +1,8 @@
+# Core graphics library for all sketches (requires Java 17+ on PATH / JAVA_HOME).
+py5
+
+# Only needed for the finger-tracking sketches (webcam / camera input).
+# On the Raspberry Pi, also install picamera2 (see README); on macOS the
+# boids_finger_tracking_mac.py sketch uses opencv-python instead.
+opencv-python
+mediapipe
