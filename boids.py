@@ -414,8 +414,8 @@ def draw():
     tick += 1
     no_cursor()
     background(0)
-    translate(py5.width, py5.height)
-    rotate(py5.PI)
+    #translate(py5.width, py5.height)
+    #rotate(py5.PI)
 
     draw_seaweed()                            # behind the fish
     draw_bubbles()
@@ -428,7 +428,7 @@ def draw():
         boid.update()
         boid.show()
 
-    draw_clock()                              # in front: glowing plankton read clearly
+    #draw_clock()                             # in front: glowing plankton read clearly
 
 
 run_sketch()
